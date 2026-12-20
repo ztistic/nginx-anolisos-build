@@ -107,7 +107,7 @@ ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-x86_64
 | `testenv.yml` | 构建并推送测试环境镜像 |
 | `build.yml` | 在工具链镜像中编译 nginx 并打包（可被 `release.yml` / `rc.yml` 调用） |
 | `test.yml` | 可复用的 nginx-tests 工作流，RC / Release 发布前对全部构建组合运行并作为门禁 |
-| `ci.yml` | PR / push 冒烟构建，nginx-tests 以仅报告模式运行 |
+| `ci.yml` | PR / push / 手动触发冒烟构建，nginx-tests 以仅报告模式运行 |
 | `rc.yml` | 手动触发的预发布构建 |
 | `release.yml` | 每日检测上游版本，构建并测试后发布正式 Release |
 
@@ -142,7 +142,7 @@ python3 -m py_compile scripts/*.py
    - `NEEDED` 只包含 glibc 系列库，且不含 `libssl` / `libcrypto` / `libpcre2-8` / `libz` / `libcrypt`；
    - `nginx -V` 报告的 OpenSSL 版本与输入一致。
 3. **运行时冒烟测试**：在临时目录内启动 nginx、请求首页、停止进程并确认退出。
-4. **nginx-tests**：`test.yml` 按 `config/bases.tsv` 展开全部 `ready` 组合，在对应的 `anolisos-nginx-test-env` 镜像中运行 `nginx/nginx-tests`；运行前刷新测试套件的 `master`（失败时使用镜像内副本），以普通用户 `nobody` 逐个文件运行（单文件超时 300 秒，最多 2 并发）。失败文件、失败断言或通过文件数低于 300 视为失败。
+4. **nginx-tests**：`test.yml` 按 `config/bases.tsv` 展开全部 `ready` 组合，在对应的 `anolisos-nginx-test-env` 镜像中运行 `nginx/nginx-tests`；运行前刷新测试套件的 `master`（失败时使用镜像内副本），以普通用户 `nobody` 逐个文件运行（单文件超时 300 秒，最多 4 并发）。失败文件、失败断言或通过文件数低于 300 视为失败。
 5. **构建信息与许可**：`BUILD_INFO.txt` 记录 nginx/OpenSSL 版本、glibc 基线、工具链镜像 digest、gcc/binutils/glibc 版本及 `nginx -V` 输出；包内包含本仓库 MIT 许可证、nginx 的 `LICENSE` 和 OpenSSL 的 `LICENSE.txt`。
 
 ## 上游版本检测与正式版发布

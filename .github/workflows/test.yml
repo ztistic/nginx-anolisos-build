@@ -167,7 +167,7 @@ jobs:
           # Run each test file on its own and keep its TAP output. The
           # perl-TAP-Harness-Archive module behind `prove --archive` is not
           # packaged for Anolis OS, so the archive is assembled here instead.
-          # Up to two test files run concurrently to shorten the wall time.
+          # Up to four test files run concurrently to shorten the wall time.
           # Each test gets its own Test::Nginx temp directory; ports in
           # 8000-8999 are allocated through Test::Nginx port(), which probes
           # a free port and keeps a loopback lock on it so concurrent test
@@ -190,7 +190,7 @@ jobs:
           total=0
           failed=0
           running=0
-          max_jobs=2
+          max_jobs=4
 
           run_one() {
             t="$1"

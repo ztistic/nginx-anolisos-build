@@ -83,7 +83,7 @@ README 及面向用户的文档应中立、客观、事实导向，正向描述�
 - 运行时路径全部基于 `-p "$PWD/"` 前缀；包内默认监听 8080（8443 TLS 为注释示例）；不附带服务管理脚本。
 - 工具链镜像内记录基础镜像 digest、glibc 基线、架构等 label；`BUILD_INFO.txt` 记录构建时实际使用的工具链镜像 digest 与版本信息。
 - 包内包含 `LICENSE`（本仓库 MIT）、`LICENSE.nginx`、`LICENSE.openssl`。
-- nginx-tests：`test.yml` 按 `bases.tsv` 展开全部 `ready` 组合，在对应 `anolis-nginx-test-env` 镜像中运行；运行前刷新 `nginx-tests` 的 `master`（失败时使用镜像内副本），以普通用户 `nobody` 逐个文件运行（单文件超时 300 秒，最多 2 并发）；失败文件、失败断言或通过文件数低于 300 视为失败；`ci.yml` 仅报告，`rc.yml` / `release.yml` 发布前作为门禁。
+- nginx-tests：`test.yml` 按 `bases.tsv` 展开全部 `ready` 组合，在对应 `anolis-nginx-test-env` 镜像中运行；运行前刷新 `nginx-tests` 的 `master`（失败时使用镜像内副本），以普通用户 `nobody` 逐个文件运行（单文件超时 300 秒，最多 4 并发）；失败文件、失败断言或通过文件数低于 300 视为失败；`ci.yml` 仅报告，`rc.yml` / `release.yml` 发布前作为门禁。
 - 发布：每个二进制包与每个测试报告包分别配同名 `.sha256`，不生成 `SHA256SUMS`；说明正文与各组合 `REPORT.md` 由 `test_report.py` 生成，包含测试方式、全部 `ready` 组合明细与 Actions 运行链接；正式 Release 的 SLSA provenance `subject-path` 仅包含 `dist/*.tar.gz`；已存在 tag 时覆盖上传并更新说明，同时清理旧版遗留的 `SHA256SUMS` 和合并 TAP 包。
 - 当前支持的 glibc 基线为 2.38（Anolis OS 23.5），在 `config/bases.tsv` 中为 `ready`，进入所有工作流（含 `rc.yml` / `release.yml`）的 `all` 矩阵。
 - `image.yml` 使用 `matrix.py --include-planned`，`all` 会预构建 `planned` 行；`build.yml` / `testenv.yml` / `rc.yml` / `release.yml` 的 `all` 只包含 `ready` 行，`planned` 行仅可按 glibc 值显式选择；当前没有 `planned` 行。
