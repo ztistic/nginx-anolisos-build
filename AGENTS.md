@@ -86,6 +86,7 @@ README 及面向用户的文档应中立、客观、事实导向，正向描述�
 - 工具链镜像内记录基础镜像 digest、glibc 基线、架构等 label；`BUILD_INFO.txt` 记录构建时实际使用的工具链镜像 digest 与版本信息。
 - 包内包含 `LICENSE`（本仓库 MIT）、`LICENSE.nginx`、`LICENSE.openssl`。
 - nginx-tests：`test.yml` 按 `bases.tsv` 展开全部 `ready` 组合，在对应 `anolisos-nginx-test-env` 镜像中运行；运行前刷新 `nginx-tests` 的 `master`（失败时使用镜像内副本），以普通用户 `nobody` 逐个文件运行（单文件超时 300 秒，最多 4 并发）；失败文件、失败断言或通过文件数低于 300 视为失败；`ci.yml` 仅报告，`rc.yml` / `release.yml` 发布前作为门禁。Anolis OS 23.5 无 `perl-FCGI`，fastcgi 测试跳过；Anolis OS 8.10 与 7.9 有 `perl-FCGI`。
+- `build.yml` / `test.yml` 的 job 在 runner 上运行，通过 `docker run` 调用工具链 / 测试环境镜像，不使用 GitHub Actions 的 job `container:`；Anolis OS 7.9（glibc 2.17）无法运行 Actions 注入的 Node.js 运行时（需要 glibc ≥ 2.28），使用 job container 会在 `actions/checkout` 等 JS action 阶段失败。`test.yml` 通过挂载 `/tmp` 在容器与 runner 之间传递 `/tmp/run`、`/tmp/nginx-tests`、`/tmp/tap`；`/tmp/tap` 在容器内按该基座的 `nobody` 属主创建并设为可写，供 runner 生成 `metadata.env`。
 - 发布：每个二进制包与每个测试报告包分别配同名 `.sha256`，不生成 `SHA256SUMS`；说明正文与各组合 `REPORT.md` 由 `test_report.py` 生成，包含测试方式、全部 `ready` 组合明细与 Actions 运行链接；正式 Release 的 SLSA provenance `subject-path` 仅包含 `dist/*.tar.gz`；已存在 tag 时覆盖上传并更新说明，同时清理旧版遗留的 `SHA256SUMS` 和合并 TAP 包。
 - 当前支持的 glibc 基线为 2.38（Anolis OS 23.5）、2.28（Anolis OS 8.10）与 2.17（Anolis OS 7.9），在 `config/bases.tsv` 中为 `ready`，进入所有工作流（含 `rc.yml` / `release.yml`）的 `all` 矩阵。
 - 仓库布局与包管理器在各自基座的 Dockerfile 中独立维护：23.5 与 7.9 使用 `os` + `updates` 仓库，8.10 使用 `BaseOS` + `AppStream` 仓库（无 `updates`）；7.9 只有 `yum`（3.4.3，无 `dnf`），其余版本使用 `dnf`。

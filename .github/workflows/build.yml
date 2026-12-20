@@ -101,13 +101,19 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.matrix.outputs.include) }}
-    # The toolchain image is pulled by name; it is public on GHCR so no
-    # credentials are needed.
-    container:
-      image: ${{ matrix.toolchain_image }}
-      options: --user root
+    # The job runs on the runner, not inside a job container: the Anolis OS
+    # 7.9 image (glibc 2.17) cannot run the Node.js runtime that GitHub
+    # Actions injects for JavaScript actions (it needs glibc >= 2.28). The
+    # toolchain image is used through docker run instead.
     steps:
       - uses: actions/checkout@v7
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build
         env:
@@ -121,7 +127,16 @@ jobs:
           WORK_DIR:        /build
           OUTPUT_DIR:      ${{ github.workspace }}/out
           BUILD_BASE_NAME: ${{ matrix.toolchain_image }}
-        run: bash scripts/build.sh
+        run: |
+          set -euo pipefail
+          docker run --rm --user root \
+            -e HOME=/root \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            -w "$GITHUB_WORKSPACE" \
+            -e NGINX_VERSION -e OPENSSL_VERSION -e GLIBC_BASE -e PROFILE -e STRIP \
+            -e TOOLCHAIN_IMAGE -e SRC_REPO -e WORK_DIR -e OUTPUT_DIR -e BUILD_BASE_NAME \
+            "${{ matrix.toolchain_image }}" \
+            bash scripts/build.sh
 
       - name: Runtime smoke test
         run: |

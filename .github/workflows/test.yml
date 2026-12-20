@@ -103,11 +103,19 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.include) }}
-    container:
-      image: ${{ matrix.test_image }}
-      options: --user root
+    # The job runs on the runner, not inside a job container: the Anolis OS
+    # 7.9 image (glibc 2.17) cannot run the Node.js runtime that GitHub
+    # Actions injects for JavaScript actions (it needs glibc >= 2.28). The
+    # test image is used through docker run instead.
     steps:
       - uses: actions/checkout@v7
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download the built package
         uses: actions/download-artifact@v8
@@ -134,30 +142,42 @@ jobs:
         id: tests_src
         run: |
           set -euo pipefail
+          # The refreshed copy lives under /tmp, which is shared with the
+          # suite container below; cd is used instead of git -C because the
+          # Anolis OS 7.9 git is 1.8.3.
+          docker run --rm -i --user root \
+            -v /tmp:/tmp \
+            -e HOME=/root \
+            "${{ matrix.test_image }}" \
+            bash -es <<'EOS'
           SRC=/opt/nginx-tests
+          DEST=/tmp/nginx-tests
+          rm -rf "$DEST"
           if [ -d "$SRC/.git" ]; then
             # Images built after the refresh change keep .git; pull the latest
             # master so the run covers the current test cases.
-            if git -C "$SRC" fetch --depth 1 origin master && git -C "$SRC" reset --hard FETCH_HEAD; then
+            cp -a "$SRC" "$DEST"
+            if (cd "$DEST" && git fetch --depth 1 origin master && git reset --hard FETCH_HEAD); then
               echo "nginx-tests refreshed to origin/master"
             else
               echo "::warning::could not fetch nginx-tests; using the copy bundled in the image"
             fi
           else
             # Images built before that shipped without .git; clone a fresh copy.
-            rm -rf /tmp/nginx-tests-latest
-            git clone --depth 1 https://github.com/nginx/nginx-tests /tmp/nginx-tests-latest
-            SRC=/tmp/nginx-tests-latest
-            echo "nginx-tests cloned to $SRC"
+            git clone --depth 1 https://github.com/nginx/nginx-tests "$DEST"
+            echo "nginx-tests cloned to $DEST"
           fi
-          COMMIT="$(git -C "$SRC" rev-parse HEAD)"
+          COMMIT="$(cd "$DEST" && git rev-parse HEAD)"
           echo "$COMMIT" > /tmp/tests-commit
+          echo "$DEST" > /tmp/tests-dir
           echo "nginx-tests commit: $COMMIT"
-          echo "TESTS_DIR=$SRC" >> "$GITHUB_ENV"
-          echo "NGINX_TESTS_COMMIT=$COMMIT" >> "$GITHUB_ENV"
           # The suite runs as an unprivileged user and must be able to read
           # the test files and the lib directory.
-          chmod -R a+rX "$SRC"
+          chmod -R a+rX "$DEST"
+          EOS
+          COMMIT="$(cat /tmp/tests-commit)"
+          echo "TESTS_DIR=$(cat /tmp/tests-dir)" >> "$GITHUB_ENV"
+          echo "NGINX_TESTS_COMMIT=$COMMIT" >> "$GITHUB_ENV"
 
       - name: Run the suite
         id: suite
@@ -180,7 +200,6 @@ jobs:
           # produced package is meant to be used.
           rm -rf /tmp/tap /tmp/run-suite.sh
           mkdir -p /tmp/tap
-          chown "$(id -u nobody):$(id -g nobody)" /tmp/tap
           cat > /tmp/run-suite.sh <<'EOS'
           #!/bin/bash
           export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -234,7 +253,23 @@ jobs:
           fi
           EOS
           chmod 755 /tmp/run-suite.sh
-          su -s /bin/bash nobody -c "TEST_NGINX_BINARY='$TEST_NGINX_BINARY' bash /tmp/run-suite.sh '$TESTS_DIR'"
+          # Run inside the test image. /tmp is shared with the host so the TAP
+          # logs stay available for the summary and artifact upload steps.
+          # The nobody uid differs between bases, so /tmp/tap is owned and
+          # made writable inside the container.
+          docker run --rm --user root \
+            -v /tmp:/tmp \
+            -e HOME=/root \
+            -e TEST_NGINX_BINARY="$TEST_NGINX_BINARY" \
+            -e TESTS_DIR="$TESTS_DIR" \
+            "${{ matrix.test_image }}" \
+            bash -ec '
+              rm -rf /tmp/tap
+              mkdir -p /tmp/tap
+              chown "$(id -u nobody):$(id -g nobody)" /tmp/tap
+              chmod 0777 /tmp/tap
+              su -s /bin/bash nobody -c "TEST_NGINX_BINARY=\"$TEST_NGINX_BINARY\" bash /tmp/run-suite.sh \"$TESTS_DIR\""
+            '
           echo "nginx-tests commit: $(cat /tmp/tests-commit)"
 
       - name: Summarise
