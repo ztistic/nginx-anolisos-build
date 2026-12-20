@@ -1,0 +1,67 @@
+# Toolchain image for building relocatable nginx packages.
+# One image per (Anolis OS release, architecture); the base image fixes the
+# glibc symbol floor of every nginx binary built inside it.
+ARG BASE_IMAGE=registry.openanolis.cn/openanolis/anolisos:23.5
+FROM ${BASE_IMAGE}
+
+ARG GLIBC_BASE
+ARG ANOLIS_RELEASE=23.5
+ARG TARGETARCH
+ARG BASE_IMAGE=registry.openanolis.cn/openanolis/anolisos:23.5
+ARG SOURCE_URL=""
+
+# The Anolis OS image ships repository definitions that point at a host which
+# is not reachable from every network. Replace them with the official mirror
+# and import its signing key, so the package set is the same everywhere.
+RUN set -eux; \
+    curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS \
+      "https://mirrors.openanolis.cn/anolis/RPM-GPG-KEY-ANOLIS"; \
+    rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS; \
+    rm -f /etc/yum.repos.d/*.repo; \
+    printf '%s\n' \
+      '[anolis-os]' \
+      "name=Anolis OS $ANOLIS_RELEASE" \
+      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/os/\$basearch/os" \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+      'enabled=1' \
+      '[anolis-updates]' \
+      "name=Anolis OS $ANOLIS_RELEASE updates" \
+      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/updates/\$basearch/os" \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+      'enabled=1' \
+      > /etc/yum.repos.d/anolis.repo; \
+    dnf clean all
+
+# Everything the nginx build needs. Anolis OS ships the static archives in
+# separate *-static packages: the -devel packages carry the headers and the
+# shared libraries only.
+RUN set -eux; \
+    dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+      --setopt=max_parallel_downloads=10 \
+      --disablerepo='*debuginfo*' --disablerepo='*source*' \
+      gcc make binutils file tar gzip curl ca-certificates gnupg2 git \
+      perl perl-IPC-Cmd findutils diffutils which procps-ng \
+      pcre2-devel pcre2-static zlib-devel zlib-static \
+      glibc-devel glibc-static libxcrypt-devel libxcrypt-static; \
+    dnf clean all; \
+    rm -rf /var/cache/dnf /var/cache/yum
+
+# Fail the image build itself if a static archive ever moves out of a -static
+# package.
+RUN set -eux; \
+    for lib in /usr/lib64/libpcre2-8.a /usr/lib64/libz.a /usr/lib64/libcrypt.a /usr/lib64/libc.a; do \
+      test -f "$lib"; \
+    done; \
+    command -v gcc; command -v make; command -v perl; command -v git; command -v objdump
+
+LABEL org.opencontainers.image.title="anolisos-nginx-build-env" \
+      org.opencontainers.image.description="Anolis OS build toolchain for relocatable nginx packages (glibc dynamic, bundled OpenSSL)" \
+      org.opencontainers.image.source="${SOURCE_URL}" \
+      nginx.build.base_image="${BASE_IMAGE}" \
+      nginx.build.anolis_release="${ANOLIS_RELEASE}" \
+      nginx.build.glibc_base="${GLIBC_BASE}" \
+      nginx.build.arch="${TARGETARCH}"
+
+WORKDIR /build

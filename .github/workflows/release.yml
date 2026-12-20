@@ -1,0 +1,193 @@
+name: Release
+run-name: "Release: nginx=${{ inputs.nginx_version || 'auto' }} openssl=${{ inputs.openssl_version || 'auto' }} profile=${{ inputs.profile || 'standard' }}"
+
+# Daily check of the upstream nginx Stable and OpenSSL LTS versions. When the
+# detected version pair has no stable release yet, the workflow builds every
+# combination, runs the full nginx-tests gate and publishes the release with
+# SLSA provenance. Manual runs rebuild and republish regardless of existing
+# tags; prereleases are published by rc.yml.
+
+on:
+  schedule:
+    # 17:24 UTC = 01:24 Asia/Shanghai. Cron runs in UTC; the minute is offset
+    # from the hour because runs queued exactly on the hour are often delayed.
+    - cron: "24 17 * * *"
+  workflow_dispatch:
+    inputs:
+      nginx_version:
+        description: "override the detected nginx stable version (optional)"
+        required: false
+        default: ""
+      openssl_version:
+        description: "override the detected OpenSSL LTS version (optional)"
+        required: false
+        default: ""
+      profile:
+        description: module profile
+        type: choice
+        options: [minimal, standard, full]
+        default: standard
+
+permissions:
+  contents: write
+  packages: read
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Detect upstream versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_build:    ${{ steps.detect.outputs.should_build }}
+      nginx_version:   ${{ steps.detect.outputs.nginx_version }}
+      openssl_version: ${{ steps.detect.outputs.openssl_version }}
+      tag:             ${{ steps.detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Detect versions
+        id: detect
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_SUFFIX: ""
+          # A manual dispatch is a request to (re)publish, even when the tag
+          # already exists; scheduled runs skip pairs that are already out.
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          NGINX_OVERRIDE: ${{ inputs.nginx_version }}
+          OPENSSL_OVERRIDE: ${{ inputs.openssl_version }}
+        run: |
+          # pipefail matters: without it the pipeline exit status is tee's, so a
+          # failed detection would be reported as success and the build skipped.
+          set -euo pipefail
+          python3 scripts/detect_upstream.py | tee "$GITHUB_OUTPUT"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Release check"
+            echo
+            echo "| item | value |"
+            echo "| --- | --- |"
+            echo "| nginx | ${{ steps.detect.outputs.nginx_version }} |"
+            echo "| OpenSSL | ${{ steps.detect.outputs.openssl_version }} |"
+            echo "| tag | ${{ steps.detect.outputs.tag }} |"
+            echo "| build | ${{ steps.detect.outputs.should_build }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      nginx_version:   ${{ needs.check.outputs.nginx_version }}
+      openssl_version: ${{ needs.check.outputs.openssl_version }}
+      profile:         ${{ inputs.profile || 'standard' }}
+      glibc_base:      all
+      arch:            all
+      strip:           true
+
+  test:
+    name: nginx-tests
+    needs: [check, build]
+    if: needs.check.outputs.should_build == 'true'
+    uses: ./.github/workflows/test.yml
+    with:
+      nginx_version:   ${{ needs.check.outputs.nginx_version }}
+      openssl_version: ${{ needs.check.outputs.openssl_version }}
+      glibc_base:      all
+      arch:            all
+
+  publish:
+    name: Publish release
+    needs: [check, build, test]
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: nginx-*-openssl*-glibc*-linux-*.tar.gz*
+          path: dist
+          merge-multiple: true
+
+      - name: Download the test logs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: nginx-tests-tap-glibc*-*
+          path: tap
+
+      - name: Verify package checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          ls -l
+          sha256sum --check ./*.tar.gz.sha256
+
+      - name: Build the release notes and per-combination reports
+        env:
+          NGINX_VERSION: ${{ needs.check.outputs.nginx_version }}
+          OPENSSL_VERSION: ${{ needs.check.outputs.openssl_version }}
+          PROFILE: ${{ inputs.profile || 'standard' }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          python3 scripts/test_report.py tap \
+            --nginx-version "$NGINX_VERSION" \
+            --openssl-version "$OPENSSL_VERSION" \
+            --profile "$PROFILE" \
+            --run-url "$run_url" \
+            --notes-out release-notes.md \
+            --stage-dir stage
+
+      - name: Pack the test reports
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          for d in stage/*/; do
+            stem="$(basename "$d")"
+            tar -czf "report/${stem}.tar.gz" -C stage "$stem"
+            (cd report && sha256sum "${stem}.tar.gz" > "${stem}.tar.gz.sha256")
+          done
+          ls -l report
+
+      - name: Attest provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*.tar.gz
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          NGINX_VERSION: ${{ needs.check.outputs.nginx_version }}
+          OPENSSL_VERSION: ${{ needs.check.outputs.openssl_version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A republish replaces the old combined TAP archive and SHA256SUMS.
+            existing="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+            for legacy in "SHA256SUMS" "nginx-tests-tap-nginx-${NGINX_VERSION}-openssl-${OPENSSL_VERSION}.tar.gz"; do
+              if printf '%s\n' "$existing" | grep -Fxq "$legacy"; then
+                gh release delete-asset "$TAG" "$legacy" --repo "$GITHUB_REPOSITORY" --yes
+              fi
+            done
+            gh release upload "$TAG" dist/* report/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "nginx ${NGINX_VERSION} + OpenSSL ${OPENSSL_VERSION}" \
+              --notes-file release-notes.md
+          else
+            gh release create "$TAG" dist/* report/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "nginx ${NGINX_VERSION} + OpenSSL ${OPENSSL_VERSION}" \
+              --notes-file release-notes.md
+          fi

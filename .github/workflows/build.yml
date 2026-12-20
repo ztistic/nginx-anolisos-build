@@ -1,0 +1,151 @@
+name: Build nginx
+run-name: "Build nginx: nginx=${{ inputs.nginx_version || '1.30.9' }} openssl=${{ inputs.openssl_version || '3.5.10' }} glibc_base=${{ inputs.glibc_base || 'all' }} arch=${{ inputs.arch || 'all' }} profile=${{ inputs.profile || 'standard' }} strip=${{ inputs.strip }}"
+
+# Builds the relocatable nginx packages inside the prebuilt toolchain images
+# from image.yml. The toolchain image is pinned to a digest while the matrix
+# is planned, and that digest is recorded in BUILD_INFO.txt so every artifact
+# is traceable to its exact build environment.
+
+on:
+  workflow_call:
+    inputs:
+      nginx_version:    { type: string, required: false, default: "1.30.9" }
+      openssl_version:  { type: string, required: false, default: "3.5.10" }
+      glibc_base:       { type: string, required: false, default: "all" }
+      profile:          { type: string, required: false, default: "standard" }
+      arch:             { type: string, required: false, default: "all" }
+      strip:            { type: boolean, required: false, default: true }
+  workflow_dispatch:
+    inputs:
+      nginx_version:
+        description: nginx version
+        default: "1.30.9"
+      openssl_version:
+        description: OpenSSL version
+        default: "3.5.10"
+      glibc_base:
+        description: "glibc base: all (every ready row) | 2.38"
+        type: choice
+        options: [all, "2.38"]
+        default: "all"
+      profile:
+        description: "module profile"
+        type: choice
+        options: [minimal, standard, full]
+        default: "standard"
+      arch:
+        description: "architecture: all (both) | arm64 | x86_64"
+        type: choice
+        options: [all, arm64, x86_64]
+        default: "all"
+      strip:
+        description: "strip the nginx binary (uncheck to keep symbols)"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.nginx_version }}-${{ inputs.glibc_base }}
+  cancel-in-progress: false
+
+jobs:
+  matrix:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.resolve.outputs.include }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: expand
+        name: Expand matrix from config/bases.tsv
+        run: |
+          python3 scripts/matrix.py --kind nginx \
+            --glibc "${{ inputs.glibc_base || 'all' }}" \
+            --arch "${{ inputs.arch || 'all' }}" \
+            --owner "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - id: resolve
+        name: Pin toolchain image digests
+        env:
+          INCLUDE: ${{ steps.expand.outputs.include }}
+        run: |
+          python3 - "$INCLUDE" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, subprocess, sys
+          items = json.loads(sys.argv[1])
+          for it in items:
+              img = it["toolchain_image"]
+              r = subprocess.run(["docker", "buildx", "imagetools", "inspect", img,
+                                  "--format", "{{json .Manifest}}"],
+                                 capture_output=True, text=True)
+              if r.returncode == 0:
+                  it["toolchain_image"] = img + "@" + json.loads(r.stdout)["digest"]
+                  it["toolchain_ref"] = img
+                  print(f"pinned {img} -> {it['toolchain_image'].split(chr(64))[-1]}", file=sys.stderr)
+              else:
+                  print(f"::warning::could not resolve digest for {img}; using tag", file=sys.stderr)
+          print("include=" + json.dumps(items, separators=(",", ":")))
+          PY
+
+  build:
+    name: nginx ${{ matrix.glibc }} ${{ matrix.arch }}
+    needs: matrix
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
+    # The toolchain image is pulled by name; it is public on GHCR so no
+    # credentials are needed.
+    container:
+      image: ${{ matrix.toolchain_image }}
+      options: --user root
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        env:
+          NGINX_VERSION:   ${{ inputs.nginx_version || '1.30.9' }}
+          OPENSSL_VERSION: ${{ inputs.openssl_version || '3.5.10' }}
+          GLIBC_BASE:      ${{ matrix.glibc }}
+          PROFILE:         ${{ inputs.profile || 'standard' }}
+          STRIP:           ${{ inputs.strip }}
+          TOOLCHAIN_IMAGE: ${{ matrix.toolchain_image }}
+          SRC_REPO:        ${{ github.workspace }}
+          WORK_DIR:        /build
+          OUTPUT_DIR:      ${{ github.workspace }}/out
+          BUILD_BASE_NAME: ${{ matrix.toolchain_image }}
+        run: bash scripts/build.sh
+
+      - name: Runtime smoke test
+        run: |
+          set -euo pipefail
+          REPO="$PWD"
+          mkdir -p /tmp/smoke && cd /tmp/smoke
+          tar xzf "$REPO"/out/*.tar.gz
+          PKG_DIR="$(ls -d */ | head -n1)"
+          bash "$REPO/scripts/verify.sh" runtime "${PKG_DIR%/}" 18080
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          # archive: false uploads the file as-is; the artifact name becomes the
+          # file name, so it carries the nginx, OpenSSL, glibc and arch versions.
+          path: out/*.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload checksum
+        uses: actions/upload-artifact@v7
+        with:
+          path: out/*.tar.gz.sha256
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,94 @@
+# Test environment image for the nginx-tests suite.
+# One image per (Anolis OS release, architecture), with the same tag as the
+# toolchain image. It runs the prebuilt nginx binary, so it carries the Perl
+# test stack and the nginx-tests sources, but no compiler and no static
+# archives.
+ARG BASE_IMAGE=registry.openanolis.cn/openanolis/anolisos:23.5
+FROM ${BASE_IMAGE}
+
+ARG GLIBC_BASE
+ARG ANOLIS_RELEASE=23.5
+ARG TARGETARCH
+ARG BASE_IMAGE=registry.openanolis.cn/openanolis/anolisos:23.5
+ARG SOURCE_URL=""
+ARG NGINX_TESTS_REF=master
+
+# The Anolis OS image ships repository definitions that point at a host which
+# is not reachable from every network. Replace them with the official mirror
+# and import its signing key, so the package set is the same everywhere.
+RUN set -eux; \
+    curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS \
+      "https://mirrors.openanolis.cn/anolis/RPM-GPG-KEY-ANOLIS"; \
+    rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS; \
+    rm -f /etc/yum.repos.d/*.repo; \
+    printf '%s\n' \
+      '[anolis-os]' \
+      "name=Anolis OS $ANOLIS_RELEASE" \
+      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/os/\$basearch/os" \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+      'enabled=1' \
+      '[anolis-updates]' \
+      "name=Anolis OS $ANOLIS_RELEASE updates" \
+      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/updates/\$basearch/os" \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+      'enabled=1' \
+      > /etc/yum.repos.d/anolis.repo; \
+    dnf clean all
+
+# Perl test stack from the main repository: prove and TAP::Harness come from
+# perl-Test-Harness, Test::More from perl-Test-Simple. IO::Socket::SSL and
+# Net::SSLeay cover the TLS tests, IO::Compress the gzip ones, JSON::PP the
+# few tests that parse JSON.
+#
+# perl-FCGI is not part of the Anolis OS repositories: the fastcgi tests skip
+# when it is absent and the build still succeeds. The log records that.
+RUN set -eux; \
+    dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+      --setopt=max_parallel_downloads=10 \
+      --disablerepo='*debuginfo*' --disablerepo='*source*' \
+      perl perl-Test-Harness perl-Test-Simple \
+      perl-IO-Socket-SSL perl-Net-SSLeay \
+      perl-JSON-PP perl-IO-Compress \
+      git curl ca-certificates tar gzip \
+      procps-ng findutils which diffutils; \
+    if dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs perl-FCGI; then \
+      echo 'perl-FCGI installed'; \
+    else \
+      echo 'perl-FCGI unavailable; fastcgi tests will be skipped'; \
+    fi; \
+    dnf clean all; \
+    rm -rf /var/cache/dnf /var/cache/yum
+
+# Fail the image build if the mandatory parts of the stack are missing, so we
+# never ship an image where most tests would silently skip.
+RUN set -eux; \
+    command -v prove; \
+    perl -MTest::More -e 'print "Test::More $Test::More::VERSION\n"'; \
+    perl -MTAP::Harness -e 'print "TAP::Harness $TAP::Harness::VERSION\n"'; \
+    perl -MIO::Socket::SSL -e 'print "IO::Socket::SSL $IO::Socket::SSL::VERSION\n"'; \
+    perl -MJSON::PP -e 'print "JSON::PP $JSON::PP::VERSION\n"'; \
+    perl -MFCGI -e 'print "FCGI $FCGI::VERSION\n"' \
+      || echo 'note: FCGI absent, fastcgi tests will skip'
+
+# Bundle the suite at a known commit, keeping .git so the test job can
+# refresh it to the latest master before running. COMMIT records the
+# commit the image was built from.
+RUN set -eux; \
+    git clone https://github.com/nginx/nginx-tests /opt/nginx-tests; \
+    cd /opt/nginx-tests; \
+    git checkout "${NGINX_TESTS_REF}"; \
+    git rev-parse HEAD > /opt/nginx-tests/COMMIT; \
+    test -f /opt/nginx-tests/lib/Test/Nginx.pm; \
+    echo "nginx-tests commit: $(cat /opt/nginx-tests/COMMIT)"
+
+LABEL org.opencontainers.image.title="anolisos-nginx-test-env" \
+      org.opencontainers.image.description="Anolis OS test environment for the nginx-tests suite" \
+      org.opencontainers.image.source="${SOURCE_URL}" \
+      nginx.test.base_image="${BASE_IMAGE}" \
+      nginx.test.anolis_release="${ANOLIS_RELEASE}" \
+      nginx.test.glibc_base="${GLIBC_BASE}" \
+      nginx.test.arch="${TARGETARCH}"
+
+WORKDIR /tests

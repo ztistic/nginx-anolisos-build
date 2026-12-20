@@ -1,0 +1,19 @@
+# base matrix - single source of truth for image.yml and build.yml
+#
+# Columns are TAB separated:
+#   glibc_base  release  base_image  status
+#
+# status:
+#   ready   - included when the filter is "all"
+#   planned - excluded from "all" for nginx/testenv builds; image.yml passes
+#             --include-planned to prebuild toolchain images for these rows
+#
+# "release" + glibc_base + arch make up the toolchain image tag:
+#   <release>-glibc<glibc_base>-<arch>
+#
+# release is the Anolis OS point release used in the published tag (e.g. 23.5).
+# base_image pins that same release, so the toolchain image is built from the
+# exact Anolis OS release the tag names; the image digest is recorded by
+# image.yml.
+#
+2.38	23.5	registry.openanolis.cn/openanolis/anolisos:23.5	ready

@@ -1,0 +1,10 @@
+out/
+build/
+*.tar.gz
+*.sha256
+*.log
+__pycache__/
+.idea/
+.vim/
+# Local working notes
+HANDOVER.md
