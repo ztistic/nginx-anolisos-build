@@ -74,10 +74,14 @@ RUN set -eux; \
 # The openssl command line tool is not part of the base image. nginx-tests
 # generates its test certificates with it and many TLS tests call
 # has_daemon('openssl') first, skipping the whole file when it is absent.
+#
+# python3 is needed by the job summary step that runs summarize_tap.py.
+# Anolis OS 23 ships it in the base image; Anolis OS 8 only has the system
+# platform-python, so the python36 package is installed there.
 RUN set -eux; \
     case "$ANOLIS_RELEASE" in \
-      8.*) findbin_pkg="" ;; \
-      *)   findbin_pkg="perl-FindBin" ;; \
+      8.*) findbin_pkg=""; python_pkg="python36" ;; \
+      *)   findbin_pkg="perl-FindBin"; python_pkg="" ;; \
     esac; \
     dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
       --setopt=max_parallel_downloads=10 \
@@ -85,7 +89,7 @@ RUN set -eux; \
       perl perl-Test-Harness perl-Test-Simple $findbin_pkg \
       perl-IO-Socket-SSL perl-Net-SSLeay \
       perl-JSON-PP perl-IO-Compress \
-      git curl ca-certificates openssl tar gzip \
+      git curl ca-certificates openssl $python_pkg tar gzip \
       procps-ng findutils which diffutils; \
     if dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs perl-FCGI; then \
       echo 'perl-FCGI installed'; \
@@ -101,6 +105,8 @@ RUN set -eux; \
     command -v prove; \
     command -v openssl; \
     openssl version; \
+    command -v python3; \
+    python3 --version; \
     perl -MTest::More -e 'print "Test::More $Test::More::VERSION\n"'; \
     perl -MTAP::Harness -e 'print "TAP::Harness $TAP::Harness::VERSION\n"'; \
     perl -MIO::Socket::SSL -e 'print "IO::Socket::SSL $IO::Socket::SSL::VERSION\n"'; \
