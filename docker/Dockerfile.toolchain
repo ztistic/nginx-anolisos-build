@@ -37,12 +37,17 @@ RUN set -eux; \
 # Everything the nginx build needs. Anolis OS ships the static archives in
 # separate *-static packages: the -devel packages carry the headers and the
 # shared libraries only.
+#
+# Anolis OS splits the Perl core modules into one package per module, and the
+# "perl" metapackage does not pull all of them in. FindBin and Text::Template
+# are needed by the OpenSSL Configure script, so they are named explicitly.
 RUN set -eux; \
     dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
       --setopt=max_parallel_downloads=10 \
       --disablerepo='*debuginfo*' --disablerepo='*source*' \
       gcc make binutils file tar gzip curl ca-certificates gnupg2 git \
-      perl perl-IPC-Cmd findutils diffutils which procps-ng \
+      perl perl-IPC-Cmd perl-FindBin perl-Text-Template \
+      findutils diffutils which procps-ng \
       pcre2-devel pcre2-static zlib-devel zlib-static \
       glibc-devel glibc-static libxcrypt-devel libxcrypt-static; \
     dnf clean all; \
@@ -55,6 +60,13 @@ RUN set -eux; \
       test -f "$lib"; \
     done; \
     command -v gcc; command -v make; command -v perl; command -v git; command -v objdump
+
+# The OpenSSL Configure script needs these modules; a missing one only shows up
+# as a build failure much later, so the image build checks them upfront.
+RUN set -eux; \
+    perl -MFindBin -e 'print "FindBin $FindBin::VERSION\n"'; \
+    perl -MIPC::Cmd -e 'print "IPC::Cmd $IPC::Cmd::VERSION\n"'; \
+    perl -MText::Template -e 'print "Text::Template $Text::Template::VERSION\n"'
 
 LABEL org.opencontainers.image.title="anolisos-nginx-build-env" \
       org.opencontainers.image.description="Anolis OS build toolchain for relocatable nginx packages (glibc dynamic, bundled OpenSSL)" \

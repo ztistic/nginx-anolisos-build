@@ -123,6 +123,9 @@ jobs:
             test -f /usr/lib64/libcrypt.a
             test -f /usr/lib64/libc.a
             command -v git make perl objdump file
+            perl -MFindBin -e 'print "FindBin ok\n"'
+            perl -MIPC::Cmd -e 'print "IPC::Cmd ok\n"'
+            perl -MText::Template -e 'print "Text::Template ok\n"'
             echo "toolchain ok"
           '
 

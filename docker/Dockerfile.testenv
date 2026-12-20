@@ -44,11 +44,15 @@ RUN set -eux; \
 #
 # perl-FCGI is not part of the Anolis OS repositories: the fastcgi tests skip
 # when it is absent and the build still succeeds. The log records that.
+#
+# FindBin is named explicitly: Anolis OS splits the Perl core modules into one
+# package per module, and every test file of the suite starts with
+# "use FindBin", so a missing one would fail all of them at compile time.
 RUN set -eux; \
     dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
       --setopt=max_parallel_downloads=10 \
       --disablerepo='*debuginfo*' --disablerepo='*source*' \
-      perl perl-Test-Harness perl-Test-Simple \
+      perl perl-Test-Harness perl-Test-Simple perl-FindBin \
       perl-IO-Socket-SSL perl-Net-SSLeay \
       perl-JSON-PP perl-IO-Compress \
       git curl ca-certificates tar gzip \
@@ -69,6 +73,7 @@ RUN set -eux; \
     perl -MTAP::Harness -e 'print "TAP::Harness $TAP::Harness::VERSION\n"'; \
     perl -MIO::Socket::SSL -e 'print "IO::Socket::SSL $IO::Socket::SSL::VERSION\n"'; \
     perl -MJSON::PP -e 'print "JSON::PP $JSON::PP::VERSION\n"'; \
+    perl -MFindBin -e 'print "FindBin $FindBin::VERSION\n"'; \
     perl -MFCGI -e 'print "FCGI $FCGI::VERSION\n"' \
       || echo 'note: FCGI absent, fastcgi tests will skip'
 
