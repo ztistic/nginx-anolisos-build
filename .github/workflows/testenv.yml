@@ -112,6 +112,8 @@ jobs:
           # single quotes inside "bash -c '...'" would end the outer string.
           docker run --rm -i "${{ matrix.test_image }}" bash -es <<'EOS'
           command -v prove
+          command -v openssl
+          openssl version
           perl -MTest::More -e 'print "Test::More ok\n"'
           perl -MTAP::Harness -e 'print "TAP::Harness ok\n"'
           perl -MIO::Socket::SSL -e 'print "IO::Socket::SSL ok\n"'

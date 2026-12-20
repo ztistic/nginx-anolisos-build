@@ -77,6 +77,7 @@ README 及面向用户的文档应中立、客观、事实导向，正向描述�
 - 产物链接方式：glibc 动态链接；OpenSSL、pcre2、zlib、libcrypt 静态链接（OpenSSL 由 nginx 构建阶段源码编译并嵌入）。
 - 静态库来源：Anolis OS 采用 RHEL 风格的打包方式，`-devel` 包只提供头文件与共享库，静态归档位于独立的 `*-static` 包中：`pcre2-static`、`zlib-static`、`glibc-static`、`libxcrypt-static`；对应路径为 `/usr/lib64/libpcre2-8.a`、`/usr/lib64/libz.a`、`/usr/lib64/libcrypt.a`、`/usr/lib64/libc.a`。
 - Perl 模块来源：Anolis OS 把 Perl 核心模块拆成独立的单模块子包，`perl` 元包并不包含全部核心模块。OpenSSL 的 `Configure` 需要 `FindBin`（`perl-FindBin`）与 `Text::Template`（`perl-Text-Template`），nginx-tests 的每个 `.t` 文件都需要 `FindBin`；这两个包在两个 Dockerfile 中都显式列出，并在镜像构建末尾做模块加载断言。
+- 测试环境镜像安装 `openssl` 命令行工具：Anolis OS 基础镜像不包含它，而 nginx-tests 用它生成测试证书，大量 TLS/HTTP2 测试文件在缺少它时会整体跳过（`has_daemon('openssl')`）。
 - nginx 源码使用 nginx.org 公布的维护者 PGP 公钥验签（`build.sh` 导入 nginx.org/en/pgp_keys.html 列出的公钥文件及 `nginx_signing.key`），OpenSSL 使用官方 sha256 校验。
 - 验证包含：架构检查、`PT_INTERP` 检查、glibc 符号版本下限检查、`NEEDED` 白名单检查、`nginx -V` 的 OpenSSL 版本比对、临时目录内的启动/HTTP/停止冒烟测试。
 - 运行时路径全部基于 `-p "$PWD/"` 前缀；包内默认监听 8080（8443 TLS 为注释示例）；不附带服务管理脚本。

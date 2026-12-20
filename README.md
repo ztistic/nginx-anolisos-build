@@ -95,7 +95,7 @@ ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-arm64
 ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-x86_64
 ```
 
-`anolisos-nginx-test-env` 提供运行 nginx-tests 测试套件的环境，tag 与工具链镜像一致。镜像内置 Perl 测试栈（`prove`、`Test::More`、`TAP::Harness`、`IO::Socket::SSL`、`Net::SSLeay`、`JSON::PP`、`IO::Compress`）与 nginx-tests 源码。Anolis OS 的仓库中不含 `perl-FCGI`，fastcgi 相关测试在该组合上跳过。
+`anolisos-nginx-test-env` 提供运行 nginx-tests 测试套件的环境，tag 与工具链镜像一致。镜像内置 Perl 测试栈（`prove`、`Test::More`、`TAP::Harness`、`IO::Socket::SSL`、`Net::SSLeay`、`JSON::PP`、`IO::Compress`）、`openssl` 命令行工具与 nginx-tests 源码。Anolis OS 的仓库中不含 `perl-FCGI`，fastcgi 相关测试在该组合上跳过。
 
 ## 构建方式
 
