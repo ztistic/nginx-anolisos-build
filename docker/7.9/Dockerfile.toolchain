@@ -46,12 +46,14 @@ RUN set -eux; \
 # and glibc-static also provides libcrypt.a, so no libxcrypt packages are
 # installed. FindBin is part of the perl 5.16 package; Text::Template is not
 # packaged, so OpenSSL falls back to its bundled copy in
-# external/perl/Text-Template-1.56.
+# external/perl/Text-Template-1.56. Anolis OS 7.9 also splits some other Perl
+# core modules into separate packages; perl-Time-Piece is needed by the
+# OpenSSL build template.
 RUN set -eux; \
     yum install -y --setopt=tsflags=nodocs \
       --disablerepo='*debuginfo*' --disablerepo='*source*' \
       gcc make binutils file tar gzip curl ca-certificates gnupg2 git \
-      perl perl-IPC-Cmd \
+      perl perl-IPC-Cmd perl-Time-Piece perl-File-Temp perl-File-Path \
       findutils diffutils which procps-ng \
       pcre2-devel pcre2-static zlib-devel zlib-static \
       glibc-devel glibc-static; \
@@ -73,6 +75,7 @@ RUN set -eux; \
 RUN set -eux; \
     perl -MFindBin -e 'print "FindBin $FindBin::VERSION\n"'; \
     perl -MIPC::Cmd -e 'print "IPC::Cmd $IPC::Cmd::VERSION\n"'; \
+    perl -MTime::Piece -e 'print "Time::Piece $Time::Piece::VERSION\n"'; \
     echo 'Text::Template comes from the OpenSSL source bundle'
 
 LABEL org.opencontainers.image.title="anolisos-nginx-build-env" \
