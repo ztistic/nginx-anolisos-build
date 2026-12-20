@@ -17,8 +17,8 @@
 | --- | --- |
 | 链接方式 | glibc 动态链接，其余依赖静态链接 |
 | OpenSSL | 构建阶段从源码编译并静态嵌入二进制 |
-| pcre2 / zlib / libcrypt | 静态链接（静态归档由 Anolis OS 的 `*-static` 包提供） |
-| 依赖要求 | 目标系统需提供 glibc 2.38 及更高版本 |
+| pcre2 / zlib / libcrypt | 静态链接（zlib、libcrypt 来自 Anolis OS 的 `*-static` 包；pcre2 使用工具链镜像提供的静态归档） |
+| 依赖要求 | 目标系统需提供对应 glibc 基线（2.28 或 2.38）及更高版本 |
 | 权限要求 | 普通用户即可运行，不写系统目录 |
 
 glibc 采用动态链接，产物依赖目标系统的 glibc 版本，存在对应的 **glibc 符号版本下限**；OpenSSL、pcre2、zlib、libcrypt 静态链接进二进制，不依赖目标系统安装的对应软件包。
@@ -30,8 +30,9 @@ glibc 采用动态链接，产物依赖目标系统的 glibc 版本，存在对�
 | 基座 | glibc 基线 | 架构 | 基础镜像 |
 | --- | --- | --- | --- |
 | Anolis OS 23.5 | 2.38 | x86_64、arm64 | `registry.openanolis.cn/openanolis/anolisos:23.5` |
+| Anolis OS 8.10 | 2.28 | x86_64、arm64 | `registry.openanolis.cn/openanolis/anolisos:8.10` |
 
-产物的动态依赖仅包含 glibc 系列库，适用于 glibc 版本不低于 2.38 的 Linux 环境；使用 musl 的发行版（如 Alpine）不适用。构建与测试基于上表的 Anolis OS 基座进行。
+产物的动态依赖仅包含 glibc 系列库，适用于 glibc 版本不低于对应基线的 Linux 环境；使用 musl 的发行版（如 Alpine）不适用。构建与测试基于上表的 Anolis OS 基座进行。
 
 ### 包名与校验
 
@@ -84,9 +85,10 @@ ghcr.io/<owner>/anolisos-nginx-build-env:23.5-glibc2.38-x86_64
 ```
 
 - tag 组成为 `<Anolis OS 版本>-glibc<glibc 基线>-<架构>`；每个 tag 对应单一平台。
-- tag 使用 Anolis OS 的小版本号（如 `23.5`），`FROM` 使用同一版本的基础镜像（`registry.openanolis.cn/openanolis/anolisos:23.5`）。`image.yml` 在构建前解析基础镜像 digest，并记录到镜像 label。
-- 镜像包含编译工具链：gcc 12.3.0、make 4.4.1、binutils 2.41、perl 5.36.3、file 5.45、git、gnupg2，以及 pcre2 / zlib / glibc / libxcrypt 的 `-devel` 与 `-static` 包。OpenSSL 不在镜像中，由 nginx 构建阶段从源码编译并嵌入二进制。
+- tag 使用 Anolis OS 的小版本号（如 `23.5`、`8.10`），`FROM` 使用同一版本的基础镜像（如 `registry.openanolis.cn/openanolis/anolisos:23.5`、`registry.openanolis.cn/openanolis/anolisos:8.10`）。`image.yml` 在构建前解析基础镜像 digest，并记录到镜像 label。
+- 镜像包含编译工具链：gcc、make、binutils、perl、file、git、gnupg2，以及 pcre2 / zlib / glibc / libxcrypt 的 `-devel` 与 `-static` 包（Anolis OS 23.5 为 gcc 12.3.0 / binutils 2.41 / perl 5.36.3；Anolis OS 8.10 为 gcc 8.5.0 / binutils 2.30 / perl 5.26.3）。OpenSSL 不在镜像中，由 nginx 构建阶段从源码编译并嵌入二进制。
 - Anolis OS 的静态归档位于独立的 `*-static` 包中，`-devel` 包只提供头文件与共享库；镜像构建时检查 `pcre2 / zlib / libcrypt / glibc` 的 `.a` 静态归档存在，缺失时镜像构建直接失败。
+- Anolis OS 8.10 的仓库没有 `pcre2-static` 包（`pcre2-devel` 只提供头文件与共享库），工具链镜像在该静态归档缺失时从源码构建 pcre2 10.50 并安装到 `/usr/lib64/libpcre2-8.a`，使两个基座都以 PCRE2 静态链接。
 
 ### 测试环境镜像（anolisos-nginx-test-env）
 
@@ -95,7 +97,7 @@ ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-arm64
 ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-x86_64
 ```
 
-`anolisos-nginx-test-env` 提供运行 nginx-tests 测试套件的环境，tag 与工具链镜像一致。镜像内置 Perl 测试栈（`prove`、`Test::More`、`TAP::Harness`、`IO::Socket::SSL`、`Net::SSLeay`、`JSON::PP`、`IO::Compress`）、`openssl` 命令行工具与 nginx-tests 源码。Anolis OS 的仓库中不含 `perl-FCGI`，fastcgi 相关测试在该组合上跳过。
+`anolisos-nginx-test-env` 提供运行 nginx-tests 测试套件的环境，tag 与工具链镜像一致。镜像内置 Perl 测试栈（`prove`、`Test::More`、`TAP::Harness`、`IO::Socket::SSL`、`Net::SSLeay`、`JSON::PP`、`IO::Compress`）、`openssl` 命令行工具与 nginx-tests 源码。Anolis OS 23.5 的仓库中不含 `perl-FCGI`，fastcgi 相关测试在该组合上跳过；Anolis OS 8.10 提供 `perl-FCGI`，相应测试会执行。
 
 ## 构建方式
 
@@ -117,7 +119,7 @@ ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-x86_64
 | --- | --- | --- |
 | `nginx_version` | `1.30.9` | nginx 版本 |
 | `openssl_version` | `3.5.10` | OpenSSL 版本（对应 OpenSSL GitHub Releases 的 tag） |
-| `glibc_base` | `all` | 下拉选择：`all`（`config/bases.tsv` 中全部 `ready` 行）、`2.38` |
+| `glibc_base` | `all` | 下拉选择：`all`（`config/bases.tsv` 中全部 `ready` 行）、`2.28`、`2.38` |
 | `arch` | `all` | 下拉选择：`all`、`arm64`、`x86_64` |
 | `profile` | `standard` | 模块集合：`minimal`、`standard`、`full` |
 | `strip` | `true` | 是否 strip 二进制符号 |

@@ -75,17 +75,18 @@ README 及面向用户的文档应中立、客观、事实导向，正向描述�
 ## 构建与验证约定
 
 - 产物链接方式：glibc 动态链接；OpenSSL、pcre2、zlib、libcrypt 静态链接（OpenSSL 由 nginx 构建阶段源码编译并嵌入）。
-- 静态库来源：Anolis OS 采用 RHEL 风格的打包方式，`-devel` 包只提供头文件与共享库，静态归档位于独立的 `*-static` 包中：`pcre2-static`、`zlib-static`、`glibc-static`、`libxcrypt-static`；对应路径为 `/usr/lib64/libpcre2-8.a`、`/usr/lib64/libz.a`、`/usr/lib64/libcrypt.a`、`/usr/lib64/libc.a`。
-- Perl 模块来源：Anolis OS 把 Perl 核心模块拆成独立的单模块子包，`perl` 元包并不包含全部核心模块。OpenSSL 的 `Configure` 需要 `FindBin`（`perl-FindBin`）与 `Text::Template`（`perl-Text-Template`），nginx-tests 的每个 `.t` 文件都需要 `FindBin`；这两个包在两个 Dockerfile 中都显式列出，并在镜像构建末尾做模块加载断言。
+- 静态库来源：Anolis OS 采用 RHEL 风格的打包方式，`-devel` 包只提供头文件与共享库，静态归档位于独立的 `*-static` 包中：`pcre2-static`、`zlib-static`、`glibc-static`、`libxcrypt-static`；对应路径为 `/usr/lib64/libpcre2-8.a`、`/usr/lib64/libz.a`、`/usr/lib64/libcrypt.a`、`/usr/lib64/libc.a`。Anolis OS 8.10 的仓库没有 `pcre2-static`（`pcre2-devel` 只提供头文件与共享库），工具链镜像在 `/usr/lib64/libpcre2-8.a` 不存在时从源码构建 pcre2 10.50（校验 sha256）并安装到同一路径；两个基座统一以 PCRE2 静态链接。
+- Perl 模块来源：Anolis OS 23.5 把 Perl 核心模块拆成独立的单模块子包，`perl` 元包并不包含全部核心模块，OpenSSL 的 `Configure` 需要 `FindBin`（`perl-FindBin`）与 `Text::Template`（`perl-Text-Template`），两个 Dockerfile 都显式列出并做模块加载断言。Anolis OS 8.10 的默认 `perl:5.26` 流由 `perl-interpreter` 提供 `FindBin`（`perl-FindBin` 只在 `perl:5.32` 流中），因此 8.x 不显式安装 `perl-FindBin`；`perl-Text-Template` 1.51 与 `perl-IPC-Cmd` 1.02 可在 AppStream 直接安装。
 - 测试环境镜像安装 `openssl` 命令行工具：Anolis OS 基础镜像不包含它，而 nginx-tests 用它生成测试证书，大量 TLS/HTTP2 测试文件在缺少它时会整体跳过（`has_daemon('openssl')`）。
 - nginx 源码使用 nginx.org 公布的维护者 PGP 公钥验签（`build.sh` 导入 nginx.org/en/pgp_keys.html 列出的公钥文件及 `nginx_signing.key`），OpenSSL 使用官方 sha256 校验。
 - 验证包含：架构检查、`PT_INTERP` 检查、glibc 符号版本下限检查、`NEEDED` 白名单检查、`nginx -V` 的 OpenSSL 版本比对、临时目录内的启动/HTTP/停止冒烟测试。
 - 运行时路径全部基于 `-p "$PWD/"` 前缀；包内默认监听 8080（8443 TLS 为注释示例）；不附带服务管理脚本。
 - 工具链镜像内记录基础镜像 digest、glibc 基线、架构等 label；`BUILD_INFO.txt` 记录构建时实际使用的工具链镜像 digest 与版本信息。
 - 包内包含 `LICENSE`（本仓库 MIT）、`LICENSE.nginx`、`LICENSE.openssl`。
-- nginx-tests：`test.yml` 按 `bases.tsv` 展开全部 `ready` 组合，在对应 `anolis-nginx-test-env` 镜像中运行；运行前刷新 `nginx-tests` 的 `master`（失败时使用镜像内副本），以普通用户 `nobody` 逐个文件运行（单文件超时 300 秒，最多 4 并发）；失败文件、失败断言或通过文件数低于 300 视为失败；`ci.yml` 仅报告，`rc.yml` / `release.yml` 发布前作为门禁。
+- nginx-tests：`test.yml` 按 `bases.tsv` 展开全部 `ready` 组合，在对应 `anolisos-nginx-test-env` 镜像中运行；运行前刷新 `nginx-tests` 的 `master`（失败时使用镜像内副本），以普通用户 `nobody` 逐个文件运行（单文件超时 300 秒，最多 4 并发）；失败文件、失败断言或通过文件数低于 300 视为失败；`ci.yml` 仅报告，`rc.yml` / `release.yml` 发布前作为门禁。Anolis OS 23.5 无 `perl-FCGI`，fastcgi 测试跳过；Anolis OS 8.10 有 `perl-FCGI`。
 - 发布：每个二进制包与每个测试报告包分别配同名 `.sha256`，不生成 `SHA256SUMS`；说明正文与各组合 `REPORT.md` 由 `test_report.py` 生成，包含测试方式、全部 `ready` 组合明细与 Actions 运行链接；正式 Release 的 SLSA provenance `subject-path` 仅包含 `dist/*.tar.gz`；已存在 tag 时覆盖上传并更新说明，同时清理旧版遗留的 `SHA256SUMS` 和合并 TAP 包。
-- 当前支持的 glibc 基线为 2.38（Anolis OS 23.5），在 `config/bases.tsv` 中为 `ready`，进入所有工作流（含 `rc.yml` / `release.yml`）的 `all` 矩阵。
+- 当前支持的 glibc 基线为 2.38（Anolis OS 23.5）与 2.28（Anolis OS 8.10），在 `config/bases.tsv` 中为 `ready`，进入所有工作流（含 `rc.yml` / `release.yml`）的 `all` 矩阵。
+- 仓库布局按 Anolis 版本分支：23.5 使用 `os` + `updates` 仓库；8.10 使用 `BaseOS` + `AppStream` 仓库（无 `updates`）。两个 Dockerfile 的 repo 重写都按 `ANOLIS_RELEASE` 的 `8.*` 前缀区分。
 - `image.yml` 使用 `matrix.py --include-planned`，`all` 会预构建 `planned` 行；`build.yml` / `testenv.yml` / `rc.yml` / `release.yml` 的 `all` 只包含 `ready` 行，`planned` 行仅可按 glibc 值显式选择；当前没有 `planned` 行。
 
 ## 修改与提交

@@ -16,25 +16,45 @@ ARG NGINX_TESTS_REF=master
 # The Anolis OS image ships repository definitions that point at a host which
 # is not reachable from every network. Replace them with the official mirror
 # and import its signing key, so the package set is the same everywhere.
+# Anolis OS 8 splits its packages into BaseOS and AppStream; 23 uses os and
+# updates.
 RUN set -eux; \
     curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS \
       "https://mirrors.openanolis.cn/anolis/RPM-GPG-KEY-ANOLIS"; \
     rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS; \
     rm -f /etc/yum.repos.d/*.repo; \
-    printf '%s\n' \
-      '[anolis-os]' \
-      "name=Anolis OS $ANOLIS_RELEASE" \
-      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/os/\$basearch/os" \
-      'gpgcheck=1' \
-      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
-      'enabled=1' \
-      '[anolis-updates]' \
-      "name=Anolis OS $ANOLIS_RELEASE updates" \
-      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/updates/\$basearch/os" \
-      'gpgcheck=1' \
-      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
-      'enabled=1' \
-      > /etc/yum.repos.d/anolis.repo; \
+    case "$ANOLIS_RELEASE" in \
+      8.*) \
+        printf '%s\n' \
+          '[anolis-baseos]' \
+          "name=Anolis OS $ANOLIS_RELEASE BaseOS" \
+          "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/BaseOS/\$basearch/os" \
+          'gpgcheck=1' \
+          'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+          'enabled=1' \
+          '[anolis-appstream]' \
+          "name=Anolis OS $ANOLIS_RELEASE AppStream" \
+          "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/AppStream/\$basearch/os" \
+          'gpgcheck=1' \
+          'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+          'enabled=1' \
+          > /etc/yum.repos.d/anolis.repo ;; \
+      *) \
+        printf '%s\n' \
+          '[anolis-os]' \
+          "name=Anolis OS $ANOLIS_RELEASE" \
+          "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/os/\$basearch/os" \
+          'gpgcheck=1' \
+          'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+          'enabled=1' \
+          '[anolis-updates]' \
+          "name=Anolis OS $ANOLIS_RELEASE updates" \
+          "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/updates/\$basearch/os" \
+          'gpgcheck=1' \
+          'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+          'enabled=1' \
+          > /etc/yum.repos.d/anolis.repo ;; \
+    esac; \
     dnf clean all
 
 # Perl test stack from the main repository: prove and TAP::Harness come from
@@ -42,21 +62,27 @@ RUN set -eux; \
 # Net::SSLeay cover the TLS tests, IO::Compress the gzip ones, JSON::PP the
 # few tests that parse JSON.
 #
-# perl-FCGI is not part of the Anolis OS repositories: the fastcgi tests skip
-# when it is absent and the build still succeeds. The log records that.
+# perl-FCGI is best effort: Anolis OS 23 has no perl-FCGI package and the
+# fastcgi tests skip when it is absent; Anolis OS 8 provides it (module
+# perl-FCGI:0.78) so the fastcgi tests run there. The log records the outcome.
 #
-# FindBin is named explicitly: Anolis OS splits the Perl core modules into one
-# package per module, and every test file of the suite starts with
-# "use FindBin", so a missing one would fail all of them at compile time.
+# FindBin is needed by every test file of the suite. On Anolis OS 23 it is
+# named explicitly because the "perl" metapackage does not pull in every core
+# module; on Anolis OS 8 (perl 5.26) perl-interpreter already provides it and
+# the separate perl-FindBin package only exists in the perl 5.32 stream.
 #
 # The openssl command line tool is not part of the base image. nginx-tests
 # generates its test certificates with it and many TLS tests call
 # has_daemon('openssl') first, skipping the whole file when it is absent.
 RUN set -eux; \
+    case "$ANOLIS_RELEASE" in \
+      8.*) findbin_pkg="" ;; \
+      *)   findbin_pkg="perl-FindBin" ;; \
+    esac; \
     dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
       --setopt=max_parallel_downloads=10 \
       --disablerepo='*debuginfo*' --disablerepo='*source*' \
-      perl perl-Test-Harness perl-Test-Simple perl-FindBin \
+      perl perl-Test-Harness perl-Test-Simple $findbin_pkg \
       perl-IO-Socket-SSL perl-Net-SSLeay \
       perl-JSON-PP perl-IO-Compress \
       git curl ca-certificates openssl tar gzip \

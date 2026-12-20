@@ -11,9 +11,10 @@
 # "release" + glibc_base + arch make up the toolchain image tag:
 #   <release>-glibc<glibc_base>-<arch>
 #
-# release is the Anolis OS point release used in the published tag (e.g. 23.5).
+# release is the Anolis OS point release used in the published tag (e.g. 23.5, 8.10).
 # base_image pins that same release, so the toolchain image is built from the
 # exact Anolis OS release the tag names; the image digest is recorded by
 # image.yml.
 #
 2.38	23.5	registry.openanolis.cn/openanolis/anolisos:23.5	ready
+2.28	8.10	registry.openanolis.cn/openanolis/anolisos:8.10	ready
