@@ -1,0 +1,86 @@
+# Toolchain image for building relocatable nginx packages on Anolis OS 7.9.
+# One image per architecture; the base image fixes the glibc symbol floor of
+# every nginx binary built inside it.
+#
+# The Anolis OS 7.9 base images are published per architecture on Docker Hub:
+# docker.io/openanolis/anolisos:7.9-x86_64 and
+# docker.io/openanolis/anolisos:7.9-aarch64.
+ARG BASE_IMAGE=docker.io/openanolis/anolisos:7.9-x86_64
+FROM ${BASE_IMAGE}
+
+ARG GLIBC_BASE
+ARG ANOLIS_RELEASE=7.9
+ARG TARGETARCH
+ARG BASE_IMAGE=docker.io/openanolis/anolisos:7.9-x86_64
+ARG SOURCE_URL=""
+
+# The Anolis OS image ships repository definitions that point at a host which
+# is not reachable from every network. Replace them with the official mirror
+# and import its signing key, so the package set is the same everywhere.
+RUN set -eux; \
+    curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS \
+      "https://mirrors.openanolis.cn/anolis/RPM-GPG-KEY-ANOLIS"; \
+    rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS; \
+    rm -f /etc/yum.repos.d/*.repo; \
+    printf '%s\n' \
+      '[anolis-os]' \
+      "name=Anolis OS $ANOLIS_RELEASE" \
+      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/os/\$basearch/os" \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+      'enabled=1' \
+      '[anolis-updates]' \
+      "name=Anolis OS $ANOLIS_RELEASE updates" \
+      "baseurl=https://mirrors.openanolis.cn/anolis/$ANOLIS_RELEASE/updates/\$basearch/os" \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ANOLIS' \
+      'enabled=1' \
+      > /etc/yum.repos.d/anolis.repo; \
+    yum clean all
+
+# Everything the nginx build needs. Anolis OS ships the static archives in
+# separate *-static packages: the -devel packages carry the headers and the
+# shared libraries only.
+#
+# Anolis OS 7.9 uses yum (there is no dnf). pcre2-static 10.23 is available,
+# and glibc-static also provides libcrypt.a, so no libxcrypt packages are
+# installed. FindBin is part of the perl 5.16 package; Text::Template is not
+# packaged, so OpenSSL falls back to its bundled copy in
+# external/perl/Text-Template-1.56.
+RUN set -eux; \
+    yum install -y --setopt=tsflags=nodocs \
+      --disablerepo='*debuginfo*' --disablerepo='*source*' \
+      gcc make binutils file tar gzip curl ca-certificates gnupg2 git \
+      perl perl-IPC-Cmd \
+      findutils diffutils which procps-ng \
+      pcre2-devel pcre2-static zlib-devel zlib-static \
+      glibc-devel glibc-static; \
+    yum clean all; \
+    rm -rf /var/cache/dnf /var/cache/yum
+
+# Fail the image build itself if a static archive ever moves out of a -static
+# package. On 7.9 libcrypt.a comes from glibc-static.
+RUN set -eux; \
+    for lib in /usr/lib64/libpcre2-8.a /usr/lib64/libz.a /usr/lib64/libcrypt.a /usr/lib64/libc.a; do \
+      test -f "$lib"; \
+    done; \
+    command -v gcc; command -v make; command -v perl; command -v git; command -v objdump
+
+# The OpenSSL Configure script needs these modules; a missing one only shows up
+# as a build failure much later, so the image build checks them upfront.
+# Text::Template is not packaged on Anolis OS 7.9; OpenSSL uses the copy
+# bundled in external/perl/Text-Template-1.56.
+RUN set -eux; \
+    perl -MFindBin -e 'print "FindBin $FindBin::VERSION\n"'; \
+    perl -MIPC::Cmd -e 'print "IPC::Cmd $IPC::Cmd::VERSION\n"'; \
+    echo 'Text::Template comes from the OpenSSL source bundle'
+
+LABEL org.opencontainers.image.title="anolisos-nginx-build-env" \
+      org.opencontainers.image.description="Anolis OS 7.9 build toolchain for relocatable nginx packages (glibc dynamic, bundled OpenSSL)" \
+      org.opencontainers.image.source="${SOURCE_URL}" \
+      nginx.build.base_image="${BASE_IMAGE}" \
+      nginx.build.anolis_release="${ANOLIS_RELEASE}" \
+      nginx.build.glibc_base="${GLIBC_BASE}" \
+      nginx.build.arch="${TARGETARCH}"
+
+WORKDIR /build

@@ -9,6 +9,7 @@ be packed as tests-report-*.tar.gz assets.
 """
 import argparse
 import pathlib
+import re
 import shutil
 import sys
 
@@ -56,9 +57,11 @@ def report_stem(nginx, openssl, glibc, arch):
 
 def base_label(row):
     tag = row["base_image"].rsplit(":", 1)[-1]
-    # Anolis OS point releases are plain version numbers (e.g. 23.5).
-    if tag and tag[0].isdigit():
-        return f"Anolis OS {tag}"
+    # Anolis OS point releases start with a version number, optionally
+    # followed by an architecture suffix (e.g. 23.5 or 7.9-{arch}).
+    match = re.match(r"^(\d+(?:\.\d+)+)", tag)
+    if match:
+        return f"Anolis OS {match.group(1)}"
     return row["base_image"]
 
 

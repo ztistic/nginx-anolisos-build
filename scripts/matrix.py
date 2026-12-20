@@ -54,10 +54,15 @@ def expand(rows, glibc, arch, owner, include_planned=False):
     for r in selected:
         for a in archs:
             tag = f"{r['release']}-glibc{r['glibc']}-{a}"
+            # Some base images are published per architecture (e.g. the
+            # Anolis OS 7.9 Docker Hub tags use x86_64 / aarch64).
+            base_image = r["base_image"].replace(
+                "{arch}", "aarch64" if a == "arm64" else "x86_64"
+            )
             out.append({
                 "glibc": r["glibc"],
                 "release": r["release"],
-                "base_image": r["base_image"],
+                "base_image": base_image,
                 "arch": a,
                 "runner": RUNNERS[a],
                 "tag": tag,
@@ -84,6 +89,12 @@ def main():
     if args.kind == "nginx":
         for item in matrix:
             item.pop("tag")
+    elif args.kind == "image":
+        for item in matrix:
+            item["dockerfile"] = f"docker/{item['release']}/Dockerfile.toolchain"
+    elif args.kind == "testenv":
+        for item in matrix:
+            item["dockerfile"] = f"docker/{item['release']}/Dockerfile.testenv"
     print("include=" + json.dumps(matrix, separators=(",", ":")))
 
 

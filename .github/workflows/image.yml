@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       glibc_base:
-        description: "glibc base: all (ready rows + prebuilt planned toolchains) | 2.28 | 2.38"
+        description: "glibc base: all (ready rows + prebuilt planned toolchains) | 2.17 | 2.28 | 2.38"
         type: choice
-        options: [all, "2.28", "2.38"]
+        options: [all, "2.17", "2.28", "2.38"]
         default: "all"
       arch:
         description: "architecture: all | arm64 | x86_64"
@@ -28,7 +28,7 @@ on:
     # mapping changes.
     branches: [main]
     paths:
-      - docker/Dockerfile.toolchain
+      - docker/**
       - config/bases.tsv
       - scripts/matrix.py
       - .github/workflows/image.yml
@@ -98,7 +98,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: docker/Dockerfile.toolchain
+          file: ${{ matrix.dockerfile }}
           # No "platforms": the matrix runner is already the target arch, so this
           # builds natively (no QEMU) and the image manifest records the real arch.
           push: true
