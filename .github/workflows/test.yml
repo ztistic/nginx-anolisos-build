@@ -210,6 +210,7 @@ jobs:
           failed=0
           running=0
           max_jobs=4
+          pids=""
 
           run_one() {
             t="$1"
@@ -224,8 +225,14 @@ jobs:
           }
 
           wait_one() {
+            # Wait for the oldest running job: bash 4.2 (Anolis OS 7.9) has no
+            # wait -n.
+            set -- $pids
+            pid="$1"
+            shift
+            pids="$*"
             rc=0
-            wait -n || rc=$?
+            wait "$pid" || rc=$?
             running=$((running - 1))
             if [ "$rc" -ne 0 ]; then
               failed=$((failed + 1))
@@ -237,6 +244,7 @@ jobs:
               wait_one
             done
             run_one "$t" &
+            pids="$pids $!"
             running=$((running + 1))
             total=$((total + 1))
           done

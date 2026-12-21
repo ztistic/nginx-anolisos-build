@@ -46,8 +46,11 @@ RUN set -eux; \
 # few tests that parse JSON.
 #
 # Anolis OS 7.9 uses yum (there is no dnf). FindBin is part of the perl 5.16
-# package (there is no perl-FindBin package). perl-FCGI 0.74 is available and
-# installed best effort. python3 3.6.8 is packaged as python3.
+# package (there is no perl-FindBin package). Several core modules are split
+# into separate packages; Digest::MD5 is used by secure_link.t, and
+# Time::Local, File::Temp, File::Path, File::Spec are used by some tests.
+# perl-FCGI 0.74 is available and installed best effort. python3 3.6.8 is
+# packaged as python3.
 #
 # The openssl command line tool is not part of the base image. nginx-tests
 # generates its test certificates with it and many TLS tests call
@@ -58,6 +61,7 @@ RUN set -eux; \
       perl perl-Test-Harness perl-Test-Simple \
       perl-IO-Socket-SSL perl-Net-SSLeay \
       perl-JSON-PP perl-IO-Compress \
+      perl-Digest-MD5 perl-Time-Local perl-File-Temp perl-File-Path perl-PathTools \
       git curl ca-certificates openssl python3 tar gzip \
       procps-ng findutils which diffutils; \
     if yum install -y --setopt=tsflags=nodocs perl-FCGI; then \
@@ -80,6 +84,9 @@ RUN set -eux; \
     perl -MTAP::Harness -e 'print "TAP::Harness $TAP::Harness::VERSION\n"'; \
     perl -MIO::Socket::SSL -e 'print "IO::Socket::SSL $IO::Socket::SSL::VERSION\n"'; \
     perl -MJSON::PP -e 'print "JSON::PP $JSON::PP::VERSION\n"'; \
+    perl -MDigest::MD5 -e 'print "Digest::MD5 $Digest::MD5::VERSION\n"'; \
+    perl -MMIME::Base64 -e 'print "MIME::Base64 $MIME::Base64::VERSION\n"'; \
+    perl -MTime::Local -MFile::Temp -MFile::Path -MFile::Spec -e 'print "Time::Local/File::Temp/File::Path/File::Spec ok\n"'; \
     perl -MFindBin -e 'print "FindBin $FindBin::VERSION\n"'; \
     perl -MFCGI -e 'print "FCGI $FCGI::VERSION\n"' \
       || echo 'note: FCGI absent, fastcgi tests will skip'
