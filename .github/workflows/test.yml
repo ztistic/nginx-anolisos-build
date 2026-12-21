@@ -239,7 +239,28 @@ jobs:
             fi
           }
 
+          skip_one() {
+            t="$1"
+            name="${t%.t}"
+            reason="$2"
+            printf '1..0 # SKIP %s\n' "$reason" > "/tmp/tap/${name}.tap"
+            printf '%s\t0\n' "$name" >> /tmp/tap/status.tsv
+            echo "SKIP $t ($reason)"
+          }
+
+          # ssl_sigalg.t negotiates rsa_pss_rsae_sha256 through IO::Socket::SSL
+          # and Net::SSLeay. The OpenSSL 1.0.2 client stack in the Anolis OS 7.9
+          # test image predates RSA-PSS, so the file cannot pass there.
+          ov="$(openssl version 2>/dev/null | sed 's/^OpenSSL \([0-9][0-9.]*\).*/\1/')"
+          if [ -f ssl_sigalg.t ] && \
+             [ "$(printf '%s\n%s\n' "${ov:-0}" 1.1.1 | sort -V | head -n1)" != "1.1.1" ]; then
+            skip_one ssl_sigalg "test environment OpenSSL ${ov:-unknown} lacks RSA-PSS signature algorithms"
+          fi
+
           for t in *.t; do
+            if [ -f "/tmp/tap/${t%.t}.tap" ]; then
+              continue
+            fi
             while [ "$running" -ge "$max_jobs" ]; do
               wait_one
             done

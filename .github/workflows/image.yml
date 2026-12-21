@@ -125,7 +125,11 @@ jobs:
             command -v git make perl objdump file
             perl -MFindBin -e 'print "FindBin ok\n"'
             perl -MIPC::Cmd -e 'print "IPC::Cmd ok\n"'
-            perl -MText::Template -e 'print "Text::Template ok\n"'
+            if [ "${{ matrix.glibc }}" = "2.17" ]; then
+              perl -MTime::Piece -e 'print "Time::Piece ok\n"'
+            else
+              perl -MText::Template -e 'print "Text::Template ok\n"'
+            fi
             echo "toolchain ok"
           '
 

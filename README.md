@@ -89,7 +89,7 @@ ghcr.io/<owner>/anolisos-nginx-build-env:23.5-glibc2.38-x86_64
 - tag 使用 Anolis OS 的小版本号（如 `23.5`、`8.10`、`7.9`），`FROM` 使用同一版本的基础镜像（如 `registry.openanolis.cn/openanolis/anolisos:23.5`、`registry.openanolis.cn/openanolis/anolisos:8.10`；7.9 使用 Docker Hub 按架构发布的 `docker.io/openanolis/anolisos:7.9-x86_64`、`docker.io/openanolis/anolisos:7.9-aarch64`）。`image.yml` 在构建前解析基础镜像 digest，并记录到镜像 label。`config/bases.tsv` 中的 `base_image` 支持 `{arch}` 占位符，由 `matrix.py` 展开为 `x86_64` 或 `aarch64`。
 - 镜像包含编译工具链：gcc、make、binutils、perl、file、git、gnupg2，以及 pcre2 / zlib / glibc / libxcrypt 的 `-devel` 与 `-static` 包（Anolis OS 23.5 为 gcc 12.3.0 / binutils 2.41 / perl 5.36.3；Anolis OS 8.10 为 gcc 8.5.0 / binutils 2.30 / perl 5.26.3；Anolis OS 7.9 为 gcc 4.8.5 / binutils 2.27 / perl 5.16.3）。OpenSSL 不在镜像中，由 nginx 构建阶段从源码编译并嵌入二进制。
 - Anolis OS 的静态归档位于独立的 `*-static` 包中，`-devel` 包只提供头文件与共享库；镜像构建时检查 `pcre2 / zlib / libcrypt / glibc` 的 `.a` 静态归档存在，缺失时镜像构建直接失败。
-- Anolis OS 8.10 的仓库没有 `pcre2-static` 包（`pcre2-devel` 只提供头文件与共享库），工具链镜像在该静态归档缺失时从源码构建 pcre2 10.50 并安装到 `/usr/lib64/libpcre2-8.a`，使各基座都以 PCRE2 静态链接。Anolis OS 7.9 提供 `pcre2-static` 10.23；7.9 没有 libxcrypt 包，`/usr/lib64/libcrypt.a` 由 `glibc-static` 提供；7.9 也没有 `perl-Text-Template` 包，OpenSSL 使用源码内置的回退副本。
+- Anolis OS 8.10 的仓库没有 `pcre2-static` 包（`pcre2-devel` 只提供头文件与共享库），工具链镜像在该静态归档缺失时从源码构建 pcre2 10.50 并安装到 `/usr/lib64/libpcre2-8.a`，使各基座都以 PCRE2 静态链接。Anolis OS 7.9 提供 `pcre2-static` 10.23；7.9 没有 libxcrypt 包，`glibc-static` 提供的 `/usr/lib64/libcrypt.a` 依赖 NSS 低层哈希符号（`NSSLOW_*`），无法静态链接，工具链镜像从源码构建 libxcrypt 4.4.38 并作为静态库安装到 `/usr/lib64/libcrypt.a`，使 nginx 构建时检测到 crypt 支持；7.9 也没有 `perl-Text-Template` 包，OpenSSL 使用源码内置的回退副本。
 
 ### 测试环境镜像（anolisos-nginx-test-env）
 
@@ -98,7 +98,7 @@ ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-arm64
 ghcr.io/<owner>/anolisos-nginx-test-env:23.5-glibc2.38-x86_64
 ```
 
-`anolisos-nginx-test-env` 提供运行 nginx-tests 测试套件的环境，tag 与工具链镜像一致。镜像内置 Perl 测试栈（`prove`、`Test::More`、`TAP::Harness`、`IO::Socket::SSL`、`Net::SSLeay`、`JSON::PP`、`IO::Compress`）、`openssl` 命令行工具、`python3`（用于 `summarize_tap.py`）与 nginx-tests 源码。Anolis OS 23.5 的仓库中不含 `perl-FCGI`，fastcgi 相关测试在该组合上跳过；Anolis OS 8.10 与 7.9 提供 `perl-FCGI`，相应测试会执行。
+`anolisos-nginx-test-env` 提供运行 nginx-tests 测试套件的环境，tag 与工具链镜像一致。镜像内置 Perl 测试栈（`prove`、`Test::More`、`TAP::Harness`、`IO::Socket::SSL`、`Net::SSLeay`、`JSON::PP`、`IO::Compress`）、`openssl` 命令行工具、`python3`（用于 `summarize_tap.py`）与 nginx-tests 源码。Anolis OS 23.5 的仓库中不含 `perl-FCGI`，fastcgi 相关测试在该组合上跳过；Anolis OS 8.10 与 7.9 提供 `perl-FCGI`，相应测试会执行。Anolis OS 7.9 的 `openssl` 命令行工具与 `Net::SSLeay` 基于 OpenSSL 1.0.2k，不支持 RSA-PSS 签名算法，`ssl_sigalg.t` 在该基座上以 TAP SKIP 记录。
 
 ## 构建方式
 

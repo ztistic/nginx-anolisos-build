@@ -92,7 +92,7 @@ def render_combo_report(meta, stats, profile, run_url):
         f"| 失败断言 | {stats['failed_asserts']} |",
         f"| 跳过断言 | {stats['skipped_asserts']} |",
         "",
-        "结果：通过；失败文件 0、失败断言 0。跳过项为测试套件按可用模块或依赖缺失产生的 skip。",
+        "结果：通过；失败文件 0、失败断言 0。跳过项包括测试套件按可用模块或依赖缺失产生的 skip，以及测试环境能力不足时由运行器记录的 SKIP。",
     ]
     if run_url:
         run_id = run_url.rstrip("/").rsplit("/", 1)[-1]
@@ -176,7 +176,7 @@ def render_notes(args, rows, expected, reports):
         lines.append(f"| {g} | {a} | `{meta['test_image_digest']}` | {files} | {asserts} |")
     lines += [
         "",
-        f"全部 {len(expected)} 个组合通过；失败文件 0、失败断言 0。跳过项为测试套件按可用模块或依赖缺失产生的 skip。",
+        f"全部 {len(expected)} 个组合通过；失败文件 0、失败断言 0。跳过项包括测试套件按可用模块或依赖缺失产生的 skip，以及测试环境能力不足时由运行器记录的 SKIP。",
         "",
     ]
     if args.run_url:

@@ -13,6 +13,8 @@ ARG ANOLIS_RELEASE=7.9
 ARG TARGETARCH
 ARG BASE_IMAGE=docker.io/openanolis/anolisos:7.9-x86_64
 ARG SOURCE_URL=""
+ARG LIBXCRYPT_VERSION=4.4.38
+ARG LIBXCRYPT_SHA256=80304b9c306ea799327f01d9a7549bdb28317789182631f1b54f4511b4206dd6
 
 # The Anolis OS image ships repository definitions that point at a host which
 # is not reachable from every network. Replace them with the official mirror
@@ -42,9 +44,11 @@ RUN set -eux; \
 # separate *-static packages: the -devel packages carry the headers and the
 # shared libraries only.
 #
-# Anolis OS 7.9 uses yum (there is no dnf). pcre2-static 10.23 is available,
-# and glibc-static also provides libcrypt.a, so no libxcrypt packages are
-# installed. FindBin is part of the perl 5.16 package; Text::Template is not
+# Anolis OS 7.9 uses yum (there is no dnf). pcre2-static 10.23 is available.
+# There is no libxcrypt package: glibc-static provides /usr/lib64/libcrypt.a,
+# but that archive calls the NSS low-level hash helpers (NSSLOW_*), which
+# cannot be resolved from a static archive, so libxcrypt is built from source
+# below. FindBin is part of the perl 5.16 package; Text::Template is not
 # packaged, so OpenSSL falls back to its bundled copy in
 # external/perl/Text-Template-1.56. Anolis OS 7.9 also splits some other Perl
 # core modules into separate packages; perl-Time-Piece is needed by the
@@ -52,7 +56,7 @@ RUN set -eux; \
 RUN set -eux; \
     yum install -y --setopt=tsflags=nodocs \
       --disablerepo='*debuginfo*' --disablerepo='*source*' \
-      gcc make binutils file tar gzip curl ca-certificates gnupg2 git \
+      gcc make binutils file tar gzip xz curl ca-certificates gnupg2 git \
       perl perl-IPC-Cmd perl-Time-Piece perl-File-Temp perl-File-Path \
       findutils diffutils which procps-ng \
       pcre2-devel pcre2-static zlib-devel zlib-static \
@@ -60,12 +64,34 @@ RUN set -eux; \
     yum clean all; \
     rm -rf /var/cache/dnf /var/cache/yum
 
+# Replace glibc-static's NSS-dependent libcrypt.a with a self-contained
+# libxcrypt static archive at the same path, so nginx configure detects
+# crypt()/crypt_r() and the binary embeds crypt support without extra
+# runtime dependencies.
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL --retry 3 --retry-delay 2 -o "libxcrypt-${LIBXCRYPT_VERSION}.tar.xz" \
+      "https://github.com/besser82/libxcrypt/releases/download/v${LIBXCRYPT_VERSION}/libxcrypt-${LIBXCRYPT_VERSION}.tar.xz"; \
+    echo "${LIBXCRYPT_SHA256}  libxcrypt-${LIBXCRYPT_VERSION}.tar.xz" | sha256sum -c -; \
+    tar -xJf "libxcrypt-${LIBXCRYPT_VERSION}.tar.xz"; \
+    cd "libxcrypt-${LIBXCRYPT_VERSION}"; \
+    ./configure --disable-shared --enable-static --prefix=/usr --libdir=/usr/lib64; \
+    make -j"$(nproc)"; \
+    make install; \
+    cd /; \
+    rm -rf "/tmp/libxcrypt-${LIBXCRYPT_VERSION}" "/tmp/libxcrypt-${LIBXCRYPT_VERSION}.tar.xz"
+
 # Fail the image build itself if a static archive ever moves out of a -static
-# package. On 7.9 libcrypt.a comes from glibc-static.
+# package, and verify that libcrypt.a links and runs without NSS helpers.
 RUN set -eux; \
     for lib in /usr/lib64/libpcre2-8.a /usr/lib64/libz.a /usr/lib64/libcrypt.a /usr/lib64/libc.a; do \
       test -f "$lib"; \
     done; \
+    printf '#include <crypt.h>\nint main(void) { struct crypt_data cd; cd.initialized = 0; return crypt_r("password", "salt", &cd) == 0; }\n' \
+      > /tmp/crypt_probe.c; \
+    gcc /tmp/crypt_probe.c -Wl,-L/usr/lib64 -Wl,-l:libcrypt.a -o /tmp/crypt_probe; \
+    /tmp/crypt_probe; \
+    rm -f /tmp/crypt_probe.c /tmp/crypt_probe; \
     command -v gcc; command -v make; command -v perl; command -v git; command -v objdump
 
 # The OpenSSL Configure script needs these modules; a missing one only shows up
