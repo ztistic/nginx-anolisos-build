@@ -14,7 +14,8 @@ on:
       - scripts/**
       - conf/**
       - config/**
-      - docker/**
+      # docker/** is excluded so Dockerfile pushes only trigger image builds;
+      # otherwise CI races image.yml and tests against the pre-push image tag.
       - .github/workflows/**
 
 permissions:
